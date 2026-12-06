@@ -1,0 +1,79 @@
+{
+  "city": "",
+  "parcel_name": "",
+  "parcel_location": "",
+  "study_objective": "",
+  "current_date": "运行时自动写入",
+  "scope_constraints": [
+    "单地块研究",
+    "案头研究与大数据推演",
+    "默认不纳入访谈场景",
+    "默认分析30/45/60分钟通勤圈",
+    "默认交通模式为自驾、地铁、公交",
+    "Step 1 锚点默认同时覆盖城市级节点与周边镇区级节点"
+  ],
+  "project_stage": "",
+  "district": "",
+  "coordinates": {
+    "_coord_system": "GCJ-02（高德坐标系），不是 WGS-84。WGS-84 输入会让 marker/polygon 偏 ~500m。来源建议：高德拾取器 https://lbs.amap.com/tools/picker",
+    "lng": null,
+    "lat": null
+  },
+  "step1_sampling": {
+    "_doc": "Step 1 等时圈构建参数。多环采样是真等时圈边界的前提；单环 polygon 会很粗糙。",
+    "sample_distances_km": [4, 8, 12, 16, 20],
+    "bearing_step_degrees": 30
+  },
+  "output_requirements": {
+    "language": "中文",
+    "format": "",
+    "needs_md": true,
+    "needs_pdf": false,
+    "needs_excel_csv": true,
+    "needs_charts": true,
+    "needs_ppt_style": false,
+    "needs_appendix": true
+  },
+  "parcel_cards": [
+    {
+      "parcel_id": "",
+      "land_use": "",
+      "site_area": "",
+      "height_limit": "",
+      "far": "",
+      "above_ground_gfa": "",
+      "green_ratio": "",
+      "building_density": ""
+    }
+  ],
+  "site_conditions": {
+    "south_edge": "",
+    "north_edge": "",
+    "east_edge": "",
+    "west_edge": "",
+    "sensitive_neighbors": [],
+    "special_interface_risks": []
+  },
+  "hard_constraints": {
+    "sunlight_constraints": [],
+    "setback_constraints": [],
+    "road_constraints": [],
+    "municipal_constraints": [],
+    "education_expression_constraints": [],
+    "other_constraints": []
+  },
+  "price_and_product_bounds": {
+    "unit_price_range": "",
+    "total_price_range": "",
+    "area_range": "",
+    "hard_price_ceiling": "",
+    "current_product_hypothesis": ""
+  },
+  "priority_focus": {
+    "competitors": [],
+    "roads_or_lines": [],
+    "sectors": [],
+    "management_questions": []
+  },
+  "missing_items": []
+}

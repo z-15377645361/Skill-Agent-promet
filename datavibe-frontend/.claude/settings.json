@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "allow": [
+      "Read", "Glob", "Grep", "LS", "Edit", "Write",
+      "Bash(npm run lint)", "Bash(npm run lint *)",
+      "Bash(npm test)", "Bash(npm test *)",
+      "Bash(npm run test:components *)",
+      "Bash(npx tsc *)", "Bash(npx vitest *)",
+      "Bash(npm run build)", "Bash(npm run build *)",
+      "Bash(git status)", "Bash(git diff *)",
+      "Bash(git add *)", "Bash(git commit *)"
+    ],
+    "deny": [
+      "Read(**/.env*)",
+      "Bash(git push *)",
+      "Bash(rm -rf *)"
+    ],
+    "defaultMode": "acceptEdits"
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/lint-changed.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

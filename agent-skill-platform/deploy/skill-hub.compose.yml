@@ -1,0 +1,34 @@
+# Skill Hub —— 独立 compose 片段（与 runtime 分开部署）。
+#
+#   docker compose -f deploy/skill-hub.compose.yml up -d
+#
+# 同源提示：runtime 的 SKILL_HUB_URL 必须与 HUB_PUBLIC_URL 完全一致
+# （scheme + host + port），否则 runtime 的 artifact 同源校验会丢弃每一项。
+services:
+  skill-hub:
+    build:
+      context: ..
+      dockerfile: Dockerfile.hub
+    image: skill-hub:0.1.0
+    restart: unless-stopped
+    ports:
+      - "8100:8100"
+    environment:
+      HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-http://127.0.0.1:8100}
+      HUB_DB_PATH: /data/hub.db
+      HUB_ARTIFACT_DIR: /data/artifacts
+      HUB_READ_TOKEN: ${HUB_READ_TOKEN:?set HUB_READ_TOKEN}
+      HUB_WRITE_TOKEN: ${HUB_WRITE_TOKEN:?set HUB_WRITE_TOKEN}
+      HUB_ALLOWED_CHANNELS: ${HUB_ALLOWED_CHANNELS:-stable,staging}
+      HUB_MAX_ARTIFACT_BYTES: ${HUB_MAX_ARTIFACT_BYTES:-2097152}
+    volumes:
+      - hub-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  hub-data:

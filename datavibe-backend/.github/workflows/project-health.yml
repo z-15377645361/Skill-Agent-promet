@@ -1,0 +1,127 @@
+name: Project Health
+
+on:
+  pull_request:
+    branches:
+      - '**'
+  push:
+    branches:
+      - '**'
+
+permissions:
+  contents: read
+  code-quality: write
+
+jobs:
+  build:
+    runs-on: self-hosted
+    strategy:
+      matrix:
+        python-version: ["3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: Install dependencies
+        run: uv sync --all-extras
+
+      # 下列用 .venv/bin/ 直跑，避免 `uv run` 隐式 sync 把私有 SDK 当 extra 清掉。
+      - name: Lint (ruff)
+        run: .venv/bin/ruff check src tests
+
+      - name: Format check (ruff)
+        run: .venv/bin/ruff format --check src tests
+
+      # 架构约束（CLAUDE.md 铁律：logger 命名 / 配置走 Settings）。纯静态匹配、
+      # 不 import 业务代码，故可在装私有 SDK 之前跑。--error 让命中即非零退出卡 CI。
+      # 用 uvx 临时隔离环境跑、不进 .venv——否则 semgrep 的传递依赖 pyjwt 会被下一步
+      # pip-audit 扫到报红（dev 工具、不上线，且 semgrep 上游钉死 pyjwt~=2.12.0）。
+      - name: Architecture rules (semgrep)
+        run: uvx semgrep@1.165.0 --config .semgrep --error src
+
+      - name: Static quality parity
+        run: |
+          .venv/bin/python scripts/check_static_quality.py src tests
+          bash -n scripts/install_private.sh
+          uvx --from shellcheck-py shellcheck --severity=warning scripts/install_private.sh scripts/git-hooks/pre-commit scripts/install-git-hooks.sh
+
+      # 依赖漏洞扫描放在装私有 SDK 之前：只审 pyproject 锁定的依赖。
+      - name: Dependency vulnerability scan (pip-audit)
+        run: .venv/bin/pip-audit
+
+      # 私有 SDK 不在 pyproject.toml 里（dev 走本地路径、CI/prod 走 git+token），
+      # 必须显式装。设 VIRTUAL_ENV 后 install_private.sh 内部的 uv pip install
+      # 会落到 .venv 而不是 system Python。
+      - name: Install private SDK into .venv
+        env:
+          REPO_READ_TOKEN: ${{ secrets.REPO_READ_TOKEN }}
+          VIRTUAL_ENV: ${{ github.workspace }}/.venv
+        run: bash scripts/install_private.sh
+
+      - name: Type check (pyright)
+        run: .venv/bin/pyright
+
+      # 用 .venv/bin/pytest 直跑，避免 `uv run` 触发隐式 sync 把刚装的 SDK 当 extra 清掉。
+      - name: Run unit tests (skip integration, with coverage)
+        run: .venv/bin/pytest tests/ -v -m "not integration" --cov=src --cov-report=term-missing --cov-report=xml
+
+      - name: Upload coverage report
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-code-coverage@82c7aee3fb2ad768e00b00a0a8d749c5815085b6 # v1
+        with:
+          file: coverage.xml
+          language: Python
+          label: code-coverage/pytest
+
+      - name: Upload coverage XML artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+          if-no-files-found: error
+
+  coverage-badge:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download coverage XML artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: coverage-report
+
+      - name: Generate coverage badge
+        uses: YS-Insight/github-actions/coverage-badge@v1
+        with:
+          coverage-file: coverage.xml
+          badge-file: badges/coverage.svg
+
+      - name: Commit coverage badge
+        shell: bash
+        run: |
+          if git diff --quiet -- badges/coverage.svg; then
+            echo "coverage badge unchanged"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add badges/coverage.svg
+          git commit -m "chore: update coverage badge [skip ci]"
+          git push

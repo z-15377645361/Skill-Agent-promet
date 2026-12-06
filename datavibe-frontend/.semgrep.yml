@@ -1,0 +1,69 @@
+rules:
+  - id: datavibe.typeof-object-null-split
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Split typeof object checks from null checks. GitHub Code Quality reports the combined comparison as js/comparison-between-incompatible-types.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              if (typeof $VALUE !== "object" || $VALUE === null) {
+                ...
+              }
+          - pattern: |
+              if (typeof $VALUE !== "object" || $VALUE == null) {
+                ...
+              }
+          - pattern: |
+              if ($VALUE === null || typeof $VALUE !== "object") {
+                ...
+              }
+          - pattern: |
+              if ($VALUE == null || typeof $VALUE !== "object") {
+                ...
+              }
+          - pattern: |
+              if (typeof $VALUE === "object" && $VALUE !== null) {
+                ...
+              }
+          - pattern: |
+              if (typeof $VALUE === "object" && $VALUE != null) {
+                ...
+              }
+          - pattern: |
+              if ($VALUE !== null && typeof $VALUE === "object") {
+                ...
+              }
+          - pattern: |
+              if ($VALUE != null && typeof $VALUE === "object") {
+                ...
+              }
+
+  - id: datavibe.redundant-session-null-guard
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Remove redundant session null guards after both creation and existing-session branches assign the local session. GitHub Code Quality reports this as js/trivial-conditional.
+    pattern: |
+      let $SESSION = $ACTIVE;
+      ...
+      if (!$ACTIVE) {
+        ...
+        $SESSION = $CREATED;
+        ...
+      } else {
+        ...
+        $SESSION = $EXISTING;
+        ...
+      }
+      ...
+      if (!$SESSION) return;
+
+  - id: datavibe.record-stringify-unneeded-null-guard
+    languages: [typescript]
+    severity: ERROR
+    message: Record stringify helpers should not keep unreachable null guards. GitHub Code Quality reports this as js/unneeded-defensive-code.
+    pattern: |
+      function $FN($VALUE: Record<string, unknown>): string {
+        ...
+        if ($VALUE === null) $BODY;
+        ...
+      }

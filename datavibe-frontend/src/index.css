@@ -1,0 +1,350 @@
+/* ---------------------------------------------------------------------------
+ * Type stack imports — self-hosted via @fontsource-variable/* so the build
+ * has no runtime dependency on fonts.googleapis.com (which is unreachable
+ * from mainland China).
+ *
+ * Fraunces — variable optical-size serif, brand display. We pull only the
+ *            ``opsz`` (+ wght) axis pair instead of ``full.css``; SOFT /
+ *            WONK are decorative softeners that drop our first-paint
+ *            font payload by ~120KB when removed. The
+ *            ``font-variation-settings`` declarations referring to SOFT/WONK
+ *            on the ``.display`` class and brand mark degrade gracefully —
+ *            the browser ignores unsupported axis tags rather than failing.
+ *            ``opsz.css`` covers regular; ``opsz-italic.css`` covers the
+ *            italic brand mark.
+ * Geist          — Vercel's technical-edge sans, body text (wght axis).
+ * JetBrains Mono — terminal-style mono, status chips + tabular numerals (wght axis).
+ * ------------------------------------------------------------------------- */
+@import "@fontsource-variable/fraunces/opsz.css";
+@import "@fontsource-variable/fraunces/opsz-italic.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/jetbrains-mono";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------------------
+ * Design tokens — CSS variables so component-level styles can opt into
+ * the "pro research terminal" palette without going through Tailwind for
+ * every spot color (e.g. svg fills, radial gradient stops, scrollbar).
+ * ------------------------------------------------------------------------- */
+:root {
+  /* Anchor brand color — warmer than the legacy orange-600 (#ea580c).
+   * Reads less "Tailwind starter", more "tactical accent". */
+  --ember-600: #d9531c;
+  --ember-500: #e26a36;
+  --ember-300: #f09362;
+  --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", "Fira Mono", ui-monospace, monospace;
+  --grain-noise-svg: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 320'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='5' stitchTiles='stitch'/><feColorMatrix type='matrix' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.06 0'/></filter><rect width='320' height='320' filter='url(%23n)'/></svg>");
+
+  /* Warm ink — text + iconography. Avoid pure black; the slight warmth
+   * makes the serif display feel like printed type rather than screen. */
+  --ink-900: #0e0a07;
+  --ink-700: #2a211b;
+  --ink-500: #574e40;
+  --ink-300: #a89d8a;
+
+  /* Paper surface — off-white with a hint of warm beige. The whole
+   * shell sits on this instead of clinical #ffffff. */
+  --paper-50: #faf8f4;
+  --paper-100: #f2eee7;
+  --paper-200: #e8e2d6;
+
+  --steel-400: #9ca0a6;
+  --steel-500: #6f7378;
+}
+
+@layer base {
+  html,
+  body {
+    /* Paper-warm body backdrop replaces the clinical bare white. The
+     * sidebar / chat shells layer their own bg on top where they need
+     * a pure surface; this gives the gutters between panes a quiet
+     * editorial tone instead of stark white-on-white. */
+    background: var(--paper-50);
+    color: var(--ink-900);
+  }
+
+  body {
+    font-family:
+      "Geist",
+      "IBM Plex Sans SC",
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      "PingFang SC",
+      "Microsoft YaHei",
+      sans-serif;
+    /* Geist looks best with a hair tighter tracking; pairs with the
+     * Fraunces display headers without feeling busy. */
+    letter-spacing: -0.005em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01", "ss02", "cv11";
+  }
+
+  /* Tabular numerals everywhere a chip / counter might render. Time
+   * displays ("已思考 12s") no longer jump as digits change width. */
+  .tabular,
+  .font-mono,
+  .chip-mono,
+  .stat-num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .mono {
+    font-family: var(--font-mono);
+  }
+
+  .display {
+    font-family: "Fraunces", "Cormorant Garamond", Georgia, "Songti SC", serif;
+    /* Optical sizing: pull the variable axis toward the display end so
+     * the brand mark reads at hero scale without going thin. */
+    font-optical-sizing: auto;
+    font-variation-settings:
+      "opsz" 60,
+      "SOFT" 30,
+      "WONK" 1;
+  }
+
+  /* "Glass" is now warm-paper-translucent instead of cold-white-glass.
+   * Matches the new shell backdrop; the sidebar reads as a paper card
+   * sliding over the page rather than a frosted overlay. */
+  .glass {
+    background: rgba(250, 248, 244, 0.86);
+    backdrop-filter: saturate(140%) blur(14px);
+    -webkit-backdrop-filter: saturate(140%) blur(14px);
+    border: 1px solid rgba(14, 10, 7, 0.06);
+  }
+
+  /* Terminal-style status chip — mono, all-caps, tabular nums, hairline
+   * border. Use for stage / gate / status pills wherever we want the
+   * "Bloomberg terminal" energy. The base chip is paper-on-paper with
+   * a hairline rule; variant modifiers override hue. */
+  .chip-mono {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: var(--paper-100);
+    color: var(--ink-700);
+    border: 1px solid rgba(14, 10, 7, 0.08);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .chip-mono--accent {
+    background: rgba(217, 83, 28, 0.08);
+    color: var(--ember-600);
+    border-color: rgba(217, 83, 28, 0.22);
+  }
+  .chip-mono--warn {
+    background: #fff7e6;
+    color: #8a5a14;
+    border-color: #f2d58a;
+  }
+  .chip-mono--good {
+    background: #eef4ef;
+    color: #2f6b45;
+    border-color: #bfd7c5;
+  }
+  .chip-mono--ghost {
+    background: transparent;
+    color: var(--steel-500);
+    border-color: rgba(14, 10, 7, 0.08);
+  }
+
+  /* Grain backdrop — extremely subtle SVG noise rendered as a
+   * data-uri texture. Layered behind hero / landing surfaces gives a
+   * "printed paper" feel without the bandwidth of a raster image. */
+  .grain-bg::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.4;
+    z-index: 0;
+    background-image: var(--grain-noise-svg);
+    mix-blend-mode: multiply;
+  }
+
+  /* Soft grid plate — for the landing hero. Faint vertical-rule grid
+   * that suggests "engineering drawing / control surface" without
+   * screaming about it. The mask fades the edges so it doesn't fight
+   * with the centered hero block. */
+  .grid-plate::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image:
+      linear-gradient(to right, rgba(14, 10, 7, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(14, 10, 7, 0.025) 1px, transparent 1px);
+    background-size: 56px 56px;
+    -webkit-mask-image: radial-gradient(
+      ellipse 70% 60% at 50% 50%,
+      #000 0%,
+      rgba(0, 0, 0, 0.6) 50%,
+      transparent 90%
+    );
+    mask-image: radial-gradient(
+      ellipse 70% 60% at 50% 50%,
+      #000 0%,
+      rgba(0, 0, 0, 0.6) 50%,
+      transparent 90%
+    );
+  }
+
+  /* Status dot — ember-pulse indicator used in the in-flight bubble. */
+  .ember-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--ember-600);
+    box-shadow: 0 0 0 4px rgba(217, 83, 28, 0.16);
+    flex-shrink: 0;
+  }
+
+  /* Filament — a slim animated highlight that sweeps across an
+   * element. Used inside the loading send-button to telegraph
+   * "working" without spinners. */
+  .filament-track {
+    position: relative;
+    overflow: hidden;
+  }
+  .filament-track::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 -50%;
+    width: 50%;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.35) 50%,
+      transparent 100%
+    );
+    animation: filament 1.4s linear infinite;
+    pointer-events: none;
+  }
+}
+
+@keyframes filament {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(200%);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Scrollbar — narrow, paper-toned, with the ember anchor on hover so
+ * scroll-state ties back to the brand instead of defaulting to neutral
+ * Tailwind grays.
+ * ------------------------------------------------------------------------- */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--paper-200);
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ember-600);
+}
+* {
+  /* Firefox — opt in to the same thin gauge. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--paper-200) transparent;
+}
+
+/* ---------------------------------------------------------------------------
+ * Focus ring — a single unified style so every interactive control
+ * shares the same affordance (vs Tailwind's per-component
+ * focus-visible:ring-orange-500/40 sprinkling that drifted slightly).
+ * ------------------------------------------------------------------------- */
+:focus-visible {
+  outline: 2px solid rgba(217, 83, 28, 0.5);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Selection — match the brand anchor so highlighting research text
+ * feels intentional, not browser-default.
+ * ------------------------------------------------------------------------- */
+::selection {
+  background: rgba(217, 83, 28, 0.22);
+  color: var(--ink-900);
+}
+
+/*
+ * Print rules.
+ *
+ * The in-UI "导出 PDF" button was removed 2026-05-11 (redundant — the
+ * browser's native Ctrl/Cmd+P does the same thing and survives
+ * cross-platform). These rules still apply when the user invokes
+ * browser-native print: by default the print would dump the whole
+ * three-pane shell (sidebar, chat header, in-flight bubble, toast
+ * overlays) onto paper.
+ *
+ * Strategy: hide everything by default in @media print, then re-show
+ * only the result body (`.print-target`). `ResultPanel` carries that
+ * class; helper components (sidebar, chat column, toast/banner
+ * overlays) carry `.print-hidden` so a screenshot-like "everything
+ * visible" doesn't sneak in.
+ */
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+
+  .print-hidden,
+  .print-hidden * {
+    display: none !important;
+  }
+
+  .print-target {
+    /* Drop layout chrome so the printed page starts at the report
+       content directly. */
+    position: static !important;
+    overflow: visible !important;
+    width: 100% !important;
+    max-width: none !important;
+    flex: none !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .print-target nav,
+  .print-target header {
+    display: none !important;
+  }
+
+  .print-target .prose,
+  .print-target pre {
+    color: #111 !important;
+  }
+
+  a[href]::after {
+    /* Collapse external links to plain text — printed links can't be
+       clicked anyway. */
+    content: "" !important;
+  }
+}

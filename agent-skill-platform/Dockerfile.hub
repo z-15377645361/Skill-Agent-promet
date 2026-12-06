@@ -1,0 +1,46 @@
+# Skill Hub（Phase 0）—— 独立于 runtime 的 registry 服务。
+# 只依赖 Python 侧模块：Hub 不 import claude-agent-sdk，也不需要 Node。
+#   docker build -f Dockerfile.hub -t skill-hub:0.1.0 .
+#   docker run -p 8100:8100 -v hub-data:/data \
+#     -e HUB_PUBLIC_URL=http://127.0.0.1:8100 \
+#     -e HUB_READ_TOKEN=... -e HUB_WRITE_TOKEN=... skill-hub:0.1.0
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim-bookworm AS builder
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir uv
+
+COPY pyproject.toml uv.lock ./
+# ``uv sync`` 需要 workspace 成员源码在场（packages/*），否则 lock 校验失败。
+COPY packages/ ./packages/
+RUN uv sync --frozen --no-install-project --no-dev
+
+FROM python:3.12-slim-bookworm
+
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="skill-hub" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+
+WORKDIR /app
+
+COPY --from=builder /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    HUB_DB_PATH=/data/hub.db \
+    HUB_ARTIFACT_DIR=/data/artifacts
+
+# Hub 依赖 runtime 的两个纯 Python 模块（api.csip_frontmatter / security.sanitize）
+# 与 paths/_logging，所以整个 src/ 都要在镜像里。
+COPY src/ ./src/
+
+RUN mkdir -p /data
+VOLUME ["/data"]
+EXPOSE 8100
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"
+
+CMD ["uvicorn", "src.hub.main:app", "--host", "0.0.0.0", "--port", "8100"]

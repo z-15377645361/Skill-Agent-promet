@@ -1,0 +1,14 @@
+{
+  // Type-checks the test files that tsconfig.json excludes. Inherits every
+  // compiler option from the app config but relaxes noUncheckedIndexedAccess:
+  // tests index arrays right after asserting their length, so the
+  // undefined-on-index strictness (valuable for production code) is pure
+  // noise here and would force `!` on nearly every `events[0]` access.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": false
+  },
+  // Override (not inherit) the base exclude, which lists these very files.
+  "exclude": [],
+  "include": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/vitest", "e2e"]
+}

@@ -1,0 +1,143 @@
+name: Project Health
+
+on:
+  pull_request:
+    branches:
+      - '**'
+  push:
+    branches:
+      - '**'
+
+permissions:
+  contents: read
+  code-quality: write
+
+jobs:
+  build:
+    runs-on: self-hosted
+    strategy:
+      matrix:
+        python-version: ["3.12"]
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: Install dependencies
+        run: uv sync --all-extras
+
+      - name: Lint (ruff)
+        run: uv run ruff check src tests packages
+
+      - name: Format check (ruff)
+        run: uv run ruff format --check src packages
+
+      - name: Doc style check (changed markdown lines)
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            echo "doc style: no stable base; skipping changed-line check"
+          else
+            uv run python scripts/check_doc_style.py --changed-from "$BASE"
+          fi
+
+      - name: Static quality check (changed Python files)
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then
+            echo "static quality: no stable base; skipping changed-file check"
+          else
+            uv run python scripts/check_static_quality.py --changed-from "$BASE"
+          fi
+
+      - name: Dependency vulnerability scan (pip-audit)
+        run: uv run pip-audit
+
+      - name: Type check (src)
+        # Gate source type-correctness. Scoped to src/ via pyproject
+        # `[tool.pyright] include` — tests are excluded (mocks/stubs are
+        # inherent type-mismatch noise). pyright is a dev dependency
+        # (PyPI package bundles its node runtime), so this is hermetic.
+        run: uv run pyright
+
+      - name: Run unit tests (skip integration)
+        # Integration tests under tests/integration/ require live LLM /
+        # KB / search credentials and 17+ minutes per run; CI skips them.
+        # Trigger them manually when needed.
+        run: uv run pytest tests/ -v -m "not integration" --cov=src --cov-report=term-missing --cov-report=xml
+
+      - name: Upload coverage report
+        if: >-
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        uses: actions/upload-code-coverage@82c7aee3fb2ad768e00b00a0a8d749c5815085b6 # v1
+        with:
+          file: coverage.xml
+          language: Python
+          label: code-coverage/pytest
+
+      - name: Upload coverage XML artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+          if-no-files-found: error
+
+  coverage-badge:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: main
+
+      - name: Download coverage XML artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: coverage-report
+
+      - name: Generate coverage badge
+        uses: YS-Insight/github-actions/coverage-badge@v1
+        with:
+          coverage-file: coverage.xml
+          badge-file: badges/coverage.svg
+
+      - name: Commit coverage badge
+        shell: bash
+        run: |
+          if git diff --quiet -- badges/coverage.svg; then
+            echo "coverage badge unchanged"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add badges/coverage.svg
+          git commit -m "chore: update coverage badge [skip ci]"
+          git push

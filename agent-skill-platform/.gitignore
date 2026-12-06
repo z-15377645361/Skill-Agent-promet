@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Coverage
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.pytest_cache/
+
+# Environment
+.env
+# LiteLLM gateway upstream secrets (LLM key) — keep out of VCS; .example is tracked
+deploy/litellm.env
+
+# Claude Code
+.claude/settings.local.json
+
+# macOS
+.DS_Store
+.idea
+
+# Auto-generated project directories
+projects/
+agent_audit.log
+.claude-merged.md
+results
+*.log
+*.log.*
+docs/superpowers/*
+.playwright-cli/
+.claude/scheduled_tasks.lock
+*.tar.gz
+/dist/
+/*.yml
+/logs/
+.scratch/
+.codegraph/
+post-log.json
+.claude/worktrees/
+
+# Skill Hub 运行期数据（本地）
+var/hub/
+project_sources/hub_bindings.json

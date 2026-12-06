@@ -1,0 +1,62 @@
+{
+  "_coord_system": "GCJ-02（高德底图坐标系），不是 WGS-84。WGS-84 会让 marker/polygon 偏 ~500m。转换工具：https://lbs.amap.com/tools/picker",
+  "_sample_distances_doc": "多环采样是构建真等时圈边界的前提；只用单环 sample_distance_km 输出 polygon 会很粗糙",
+  "origin": {
+    "name": "示例地块（坐标仅供 sample 运行，已为 GCJ-02）",
+    "lng": 116.3585,
+    "lat": 40.0445
+  },
+  "thresholds_minutes": [30, 45, 60],
+  "travel_modes": ["driving", "transit"],
+  "sample_distances_km": [4, 8, 12, 16, 20],
+  "anchors": [
+    {
+      "name": "西三旗",
+      "lng": 116.3508,
+      "lat": 40.0524,
+      "sector": "西三旗"
+    },
+    {
+      "name": "清河站",
+      "lng": 116.3387,
+      "lat": 40.0288,
+      "sector": "清河"
+    },
+    {
+      "name": "回龙观南部",
+      "lng": 116.3364,
+      "lat": 40.0811,
+      "sector": "回龙观"
+    },
+    {
+      "name": "上地",
+      "lng": 116.3201,
+      "lat": 40.0418,
+      "sector": "上地"
+    },
+    {
+      "name": "后厂村",
+      "lng": 116.285,
+      "lat": 40.0452,
+      "sector": "后厂村"
+    },
+    {
+      "name": "中关村",
+      "lng": 116.316,
+      "lat": 39.9834,
+      "sector": "中关村"
+    },
+    {
+      "name": "永丰",
+      "lng": 116.2635,
+      "lat": 40.0717,
+      "sector": "永丰"
+    },
+    {
+      "name": "望京",
+      "lng": 116.4706,
+      "lat": 39.9968,
+      "sector": "望京"
+    }
+  ]
+}

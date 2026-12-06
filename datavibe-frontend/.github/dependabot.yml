@@ -1,0 +1,42 @@
+version: 2
+
+# Turns dependency hygiene from a one-off `npm audit` into a continuous
+# process: Dependabot opens PRs for vulnerable / outdated deps and for the
+# GitHub Actions used in CI. Pairs with the `npm audit --audit-level=low`
+# gate already in ci.yml — audit blocks, Dependabot remediates.
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # Batch low-risk semver-compatible bumps into one PR to cut noise;
+      # majors still come through individually for deliberate review.
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # Major upgrades are deliberate migrations, not drive-by PRs: a major
+      # bump nags purely because a new version exists, not because of any
+      # vulnerability (real vulns are caught by the CI
+      # `npm audit --audit-level=low` gate). Do majors by hand when ready;
+      # minor/patch still flow weekly. ("*" also covers @types/node, which
+      # must track the Node 22 runtime — engines.node >=22.6 / .nvmrc.)
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      # Batch routine action bumps, but keep majors as deliberate migrations
+      # to avoid surprise CI churn from platform-level changes.
+      actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

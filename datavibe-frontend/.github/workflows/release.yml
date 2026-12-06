@@ -1,0 +1,116 @@
+name: release
+
+# Tag-driven release pipeline.
+#
+#   git tag v0.1.0 && git push --tags
+#
+# fires this workflow, which lints / tests / builds, packages dist/ into a
+# versioned tarball with a SHA-256 sidecar, and publishes a GitHub Release
+# with auto-generated notes. Server-side `scripts/deploy.sh` consumes the
+# tag and tarball.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  # Required so `gh release create` can create the release + upload assets.
+  contents: write
+
+jobs:
+  release:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests (services)
+        run: npm test
+
+      - name: Component tests (DOM via vitest+jsdom)
+        run: npm run test:components
+
+      - name: Production build
+        env:
+          # Hardcoded for the production deploy at datavibe.aquria.cn:
+          #   * SPA at  /fe/...
+          #   * Backend at /be/...
+          # If the topology ever changes, edit these values + retag.
+          # Local dev / `npm run build` without these env vars defaults
+          # to `base: '/'` and root API paths — exactly what dev wants
+          # against a localhost backend.
+          VITE_PUBLIC_BASE: /fe/
+          VITE_DATAVIBE_API_BASE_URL: /be
+          VITE_LOG_LEVEL: warn
+        run: npm run build
+
+      - name: Package tarball
+        id: pack
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          FILE="datavibe-frontend-${TAG}.tar.gz"
+          MAPS="datavibe-frontend-${TAG}-sourcemaps.tar.gz"
+
+          # Main tarball: dist/ minus *.map. This is what `deploy.sh`
+          # pulls down to the public web root, so source maps must not
+          # be in here. `-C dist .` flattens the archive (extracts to
+          # index.html / assets/ / favicon.svg with no `dist/` prefix).
+          tar --exclude='*.map' -czf "$FILE" -C dist .
+          sha256sum "$FILE" > "${FILE}.sha256"
+
+          # Sourcemap tarball: only the .map files. Uploaded as a
+          # separate release asset so ops / dev can pull it for
+          # off-band stack-trace symbolication when investigating
+          # `client_error` records from /api/client-logs. Never
+          # served from nginx — sourcemap: 'hidden' in vite.config
+          # also strips the //# sourceMappingURL comment so DevTools
+          # can't auto-fetch them.
+          if compgen -G "dist/**/*.map" > /dev/null; then
+            tar -czf "$MAPS" -C dist $(cd dist && find . -name '*.map' -type f | sort)
+            sha256sum "$MAPS" > "${MAPS}.sha256"
+            echo "maps=$MAPS" >> "$GITHUB_OUTPUT"
+            echo "maps_sha=${MAPS}.sha256" >> "$GITHUB_OUTPUT"
+          else
+            echo "no source maps emitted (build.sourcemap likely false)"
+          fi
+
+          ls -lh "$FILE" "${FILE}.sha256" ${MAPS:+"$MAPS"} ${MAPS:+"${MAPS}.sha256"} 2>/dev/null || true
+          echo "tarball=$FILE" >> "$GITHUB_OUTPUT"
+          echo "checksum=${FILE}.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Build asset list dynamically so the release works whether
+          # source maps were emitted or not.
+          ASSETS=(
+            "${{ steps.pack.outputs.tarball }}"
+            "${{ steps.pack.outputs.checksum }}"
+          )
+          if [ -n "${{ steps.pack.outputs.maps }}" ]; then
+            ASSETS+=(
+              "${{ steps.pack.outputs.maps }}"
+              "${{ steps.pack.outputs.maps_sha }}"
+            )
+          fi
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            "${ASSETS[@]}"

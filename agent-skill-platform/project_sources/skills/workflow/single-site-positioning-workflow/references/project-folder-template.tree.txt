@@ -1,0 +1,45 @@
+new-parcel-project/
+├── 00-admin/
+│   ├── project-brief.md
+│   ├── question-list.md
+│   └── delivery-requirements.md
+├── 01-inputs/
+│   ├── step0-project-brief/
+│   │   ├── step0-input.md
+│   │   └── step0-input.json
+│   ├── step1-commute/
+│   │   ├── parcel-coordinates.json
+│   │   ├── parcel-boundary/
+│   │   ├── api-access/
+│   │   └── notes.md
+│   ├── step2-city-sector-standard/
+│   │   └── notes.md
+│   ├── step3-desktop-capacity/
+│   │   └── notes.md
+│   ├── step4-customers/
+│   │   └── price-product-bounds.md
+│   └── step5-competitors/
+│       ├── land-constraints.md
+│       └── competitor-seeds.md
+├── 02-sources/
+│   ├── official/
+│   ├── market-platforms/
+│   ├── maps-routing/
+│   ├── competitors/
+│   └── internal-materials/
+├── 03-working/
+│   ├── step1/
+│   ├── step2/
+│   ├── step3/
+│   ├── step4/
+│   ├── step5/
+│   └── step6/
+├── 04-outputs/
+│   ├── step1/
+│   ├── step2/
+│   ├── step3/
+│   ├── step4/
+│   ├── step5/
+│   ├── step6/
+│   └── final-report/
+└── 99-archive/

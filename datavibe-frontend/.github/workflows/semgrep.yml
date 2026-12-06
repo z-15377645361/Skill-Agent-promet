@@ -1,0 +1,38 @@
+name: semgrep
+
+# Static analysis (SAST) for the frontend.
+#
+# We use Semgrep instead of CodeQL: CodeQL's result upload requires GitHub
+# Advanced Security, a paid add-on on PRIVATE repos (the upload step fails
+# with "Advanced Security must be enabled..."). Semgrep runs entirely in CI,
+# is free, needs no account/token, and FAILS the build on any finding — a
+# real blocking gate, not just an advisory dashboard.
+#
+# Rulesets: p/react + p/typescript catch XSS / unsafe-render dataflow;
+# p/secrets catches hardcoded credentials. Deliberately scoped (not p/auto)
+# to keep the signal clean — add more configs if you want broader coverage.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * 1"
+
+jobs:
+  semgrep:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Semgrep
+        run: pip install semgrep
+
+      - name: Semgrep scan
+        # --error makes the job exit non-zero (and block) on any finding.
+        run: npm run security:semgrep -- --config p/react --config p/typescript --config p/secrets

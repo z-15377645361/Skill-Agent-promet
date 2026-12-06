@@ -1,0 +1,1 @@
+YS-Insight/colab-sso-sdk.git@v0.0.1-dev-20260608.1#egg=colab-sso-sdk

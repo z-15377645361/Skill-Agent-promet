@@ -1,0 +1,105 @@
+name: dependabot-auto-merge
+
+# Dependabot already opens weekly dependency PRs. This workflow removes the
+# manual merge step for low-risk bot PRs while still requiring the normal PR
+# checks to pass first.
+on:
+  workflow_run:
+    workflows:
+      - ci
+      - semgrep
+    types:
+      - completed
+
+permissions:
+  actions: read
+  checks: read
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve pull request
+        id: pr
+        env:
+          PULL_REQUESTS: ${{ toJson(github.event.workflow_run.pull_requests) }}
+        run: |
+          set -euo pipefail
+
+          number="$(jq -r '.[0].number // empty' <<< "$PULL_REQUESTS")"
+          if [ -z "$number" ]; then
+            echo "No pull request is associated with this workflow run."
+            echo "merge=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "merge=true" >> "$GITHUB_OUTPUT"
+
+      - name: Merge Dependabot pull request
+        if: steps.pr.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          pr_json="$(gh pr view "$PR_NUMBER" \
+            --repo "$REPOSITORY" \
+            --json author,body,files,isDraft,state,statusCheckRollup,url)"
+
+          author="$(jq -r '.author.login' <<< "$pr_json")"
+          if [ "$author" != "app/dependabot" ] && [ "$author" != "dependabot[bot]" ]; then
+            echo "PR #$PR_NUMBER is not a Dependabot PR; skipping."
+            exit 0
+          fi
+
+          state="$(jq -r '.state' <<< "$pr_json")"
+          draft="$(jq -r '.isDraft' <<< "$pr_json")"
+          if [ "$state" != "OPEN" ] || [ "$draft" != "false" ]; then
+            echo "PR #$PR_NUMBER is not an open, ready PR; skipping."
+            exit 0
+          fi
+
+          unsafe_files="$(jq '[.files[].path | select(
+            . != "package.json" and
+            . != "package-lock.json" and
+            (. | startswith(".github/workflows/") | not)
+          )] | length' <<< "$pr_json")"
+          if [ "$unsafe_files" -ne 0 ]; then
+            echo "PR #$PR_NUMBER changes files outside dependency manifests/workflows; skipping."
+            exit 0
+          fi
+
+          if jq -r '.body' <<< "$pr_json" | grep -q 'version-update:semver-major'; then
+            echo "PR #$PR_NUMBER contains a semver-major update; skipping."
+            exit 0
+          fi
+
+          failed_required_checks="$(jq '
+            ["verify", "semgrep"] as $required |
+            [
+              $required[] as $name |
+              { name: $name, matches: [.statusCheckRollup[]? | select(.name == $name)] } |
+              select(
+                (.matches | length) == 0 or
+                ([.matches[] | select(
+                  (.__typename == "CheckRun" and (.status != "COMPLETED" or .conclusion != "SUCCESS")) or
+                  (.__typename == "StatusContext" and .state != "SUCCESS")
+                )] | length) > 0
+              )
+            ] | length
+          ' <<< "$pr_json")"
+          if [ "$failed_required_checks" -ne 0 ]; then
+            echo "PR #$PR_NUMBER is still waiting on required checks; skipping."
+            exit 0
+          fi
+
+          gh pr merge "$PR_NUMBER" --repo "$REPOSITORY" --squash --delete-branch

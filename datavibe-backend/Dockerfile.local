@@ -1,0 +1,69 @@
+# syntax=docker/dockerfile:1.4@sha256:9ba7531bd80fb0a858632727cf7a112fbfd19b17e94c4e84ced81e24ef1a0dbc
+# 多阶段：builder 装公共依赖 + 私有 SDK 到 /app/.venv，runtime 只搬 .venv 和 src/。
+# 对齐 agent-skill-platform/Dockerfile 的运行时套路：venv 单一来源 + ENV PATH。
+FROM python:3.12-slim-bookworm AS builder
+
+WORKDIR /app
+
+# PyPI 源（uv sync / install_private.sh 的 uv pip、以及 pip 自身都认）。
+# 默认官方源；pypi.org 直连超时时构建脚本会用
+# --build-arg PYPI_INDEX=<镜像源> 重试（2026-06-11 容器内 pypi 持续超时首撞）。
+ARG PYPI_INDEX=https://pypi.org/simple
+ENV UV_DEFAULT_INDEX=${PYPI_INDEX}
+ENV PIP_INDEX_URL=${PYPI_INDEX}
+
+# 切换阿里云 Debian 镜像，避开本地代理 (198.18.x.x fake-IP) 把 deb.debian.org
+# 流量掐到 ~139kB/s 后 502 的问题。bookworm-slim 用 DEB822
+# 格式 (/etc/apt/sources.list.d/debian.sources)。
+RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g; s|security.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && apt-get install -y --no-install-recommends git openssh-client && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p ~/.ssh && \
+    ssh-keyscan github.com >> ~/.ssh/known_hosts
+
+RUN pip install --no-cache-dir uv
+
+# 公共依赖先进 venv（lockfile 锁定），用 --no-install-project 跳过项目自身
+# （src/ 还没拷进来，运行时镜像走 PYTHONPATH 直接 import）。
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-install-project --no-dev
+
+# 激活 venv：后续 install_private.sh 里的 uv pip install 会自动落到 /app/.venv
+# (脚本检测 VIRTUAL_ENV，未设置时才回退 --system)
+ENV VIRTUAL_ENV=/app/.venv
+ENV PATH="/app/.venv/bin:$PATH"
+
+# 私有 SDK 也进同一个 venv。--mount=type=ssh 把宿主 SSH agent 转发进 BuildKit
+# 用于 git clone YS-Insight/colab-sso-sdk。
+COPY private-packages.txt .
+COPY scripts/install_private.sh ./scripts/
+RUN chmod +x scripts/install_private.sh
+RUN --mount=type=ssh bash scripts/install_private.sh
+
+FROM python:3.12-slim-bookworm
+
+WORKDIR /app
+
+COPY --from=builder /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:$PATH"
+
+COPY src/ ./src/
+
+# 预建持久卷挂载点：data/ 装 SQLite + WAL，logs/ 装应用日志。运维侧
+# bind-mount 同名目录覆盖即可（参考 agent-skill-platform/Dockerfile）。
+RUN mkdir -p /app/data /app/logs
+
+ENV PYTHONPATH=/app/src
+ENV TZ=Asia/Shanghai
+ENV PYTHONUNBUFFERED=1
+
+# 构建版本（scripts/local_build_upload.sh 经 --build-arg 注入 git describe，
+# 有未提交改动会带 -dirty；直接 docker build 时为 unknown）。排查/验证用
+# `podman exec datavibe-backend cat /app/VERSION`。放最后一层：版本号每次
+# commit 都变，前面的层缓存不受影响。
+ARG APP_VERSION=unknown
+RUN echo "$APP_VERSION" > /app/VERSION
+
+EXPOSE 8001
+
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8001"]

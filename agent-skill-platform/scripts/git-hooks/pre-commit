@@ -1,0 +1,39 @@
+#!/bin/bash
+# Run type check + unit tests before commit.
+# Source-tracked hook: install via scripts/install-git-hooks.sh.
+#
+# Skip ``-m integration`` since those tests hit live LLM / KB / search
+# (17+ min per run). Pre-commit must be fast or contributors will
+# disable it.
+#
+# Pyright runs first because it's faster (~2s) and catches the dumbest
+# regressions — undefined names, wrong arg types — before the slower
+# pytest pass has a chance to surface them through runtime symptoms.
+# CI (.github/workflows/) runs the same pyright gate on push (commit
+# d3f0225 introduced it); this hook mirrors it locally so type breaks
+# land on the contributor's machine, not in the PR review queue.
+
+set -e
+
+echo "[pre-commit] Lint (ruff)..."
+uv run ruff check src tests packages
+
+echo "[pre-commit] Format check (ruff)..."
+uv run ruff format --check src packages
+
+echo "[pre-commit] Doc style check (staged markdown lines)..."
+uv run python scripts/check_doc_style.py --staged
+
+echo "[pre-commit] Static quality check (staged Python files)..."
+uv run python scripts/check_static_quality.py --staged
+
+echo "[pre-commit] Dependency vulnerability scan (pip-audit)..."
+uv run pip-audit
+
+echo "[pre-commit] Type-checking src/..."
+uv run pyright src/
+
+echo "[pre-commit] Running unit tests (with coverage)..."
+uv run pytest tests/ -q --tb=short -m "not integration" --cov=src --cov-report=term-missing
+
+echo "[pre-commit] OK"

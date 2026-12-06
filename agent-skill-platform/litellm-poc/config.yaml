@@ -1,0 +1,37 @@
+# LiteLLM proxy — Anthropic /v1/messages 入口 → OpenAI 兼容上游
+#
+# 完全 env 驱动:不在本文件硬编码 provider / model / key。
+# 切换上游只需改下面三个环境变量,无需动此文件,也无需动平台代码。
+#
+#   POC_MODEL      实际后端模型,带 provider 前缀。OpenAI 兼容端点统一用 openai/ 前缀
+#                  例:openai/deepseek-chat  /  openai/qwen-max  /  openai/moonshot-v1-8k
+#   POC_API_BASE   OpenAI 兼容 base_url(到 /v1 这一层)
+#                  例:https://api.deepseek.com  /  https://dashscope.aliyuncs.com/compatible-mode/v1
+#   POC_API_KEY    上游 provider 的 API key
+#
+# 启动:
+#   cd litellm-poc
+#   source .env                       # 见 .env.example
+#   .venv/bin/litellm --config config.yaml --port 4000
+
+model_list:
+  # 通配:平台/CLI 发来的任何模型名(claude-sonnet-4-6 等)都路由到 env 指定的后端模型。
+  # 注意是 PIN 到 POC_MODEL,不是把 claude-* 名透传给上游(上游不认识 claude 名)。
+  - model_name: "*"
+    litellm_params:
+      model: os.environ/POC_MODEL
+      api_base: os.environ/POC_API_BASE
+      api_key: os.environ/POC_API_KEY
+      # Prompt caching 无需配置:OpenAI 兼容上游(qwen/DashScope、DeepSeek、OpenAI)
+      # 都自动缓存 ≥1024 token 的逐字节相同前缀(隐式),报在 cached_tokens。唯一抓手是
+      # 前缀稳定。**不要加 cache_control_injection_points**:2026-05-28 实测 litellm
+      # v1.86.1 在 openai/ + dashscope/ + supports_prompt_caching:true 三种配置下都把
+      # cache_control 从出向 body 剥掉(详见 README 已知坑 #1)——它是 Anthropic 协议字段,
+      # 对 OpenAI 协议上游空操作(被丢)甚至报错(OpenRouter 会 400)。
+
+litellm_settings:
+  # Anthropic 独有的顶层可选参数上游不认时丢弃而非报错(让链路通)。
+  drop_params: true
+  # 缓存审计:每次 completion 打 [cache-audit] + [cache-audit-usage]。这是唯一能看到
+  # 缓存命中的地方——Anthropic /v1/messages 响应不带 cached_tokens。见 cache_logger.py。
+  callbacks: cache_logger.handler

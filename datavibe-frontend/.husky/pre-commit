@@ -1,0 +1,7 @@
+# Run checks on commit: types + lint (zero warnings) + formatting + dependency audit + component tests.
+npm run typecheck
+npm run lint
+npm run format
+npm run security:audit
+npm run security:semgrep
+npm run test:components

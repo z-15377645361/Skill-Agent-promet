@@ -1,0 +1,79 @@
+# LiteLLM proxy — production config for the Anthropic→OpenAI protocol gateway.
+#
+# Role: terminates the platform's Anthropic /v1/messages calls (the app sets
+# ANTHROPIC_BASE_URL=http://skill-litellm:4000) and re-issues them as OpenAI
+# /chat/completions to an OpenAI-compatible upstream. This is NOT an egress
+# firewall — squid still gates all outbound. The litellm container itself runs
+# behind squid (HTTPS_PROXY=skill-squid:3128), so its call to the upstream
+# (e.g. dashscope.aliyuncs.com, already in deploy/squid.conf public_whitelist)
+# stays on the gated egress path.
+#
+# Multi-upstream: one model_list entry per OpenAI-protocol upstream, routed by
+# the requested `model` name (= a per-project profile's UPSTREAM_*_MODEL value;
+# see docs/DEPLOY.md §6.6). Add an upstream = add an entry below + its key to
+# deploy/litellm.env (referenced as os.environ/<NAME>_API_KEY) + its host to
+# deploy/squid.conf public_whitelist. Upstream keys live ONLY on this gateway
+# side (litellm.env), never in the app. Inbound auth is the --internal network
+# isolation (:4000 is not published to the host); add a general_settings
+# master_key here for defense-in-depth if desired.
+
+model_list:
+  # One entry per OpenAI-protocol upstream. The app selects an upstream by the
+  # `model` it sends (= the per-project profile's UPSTREAM_*_MODEL value).
+  - model_name: qwen
+    litellm_params:
+      model: openai/qwen3.7-max
+      api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
+      api_key: os.environ/QWEN_API_KEY
+      # Prompt caching: NOTHING to configure here — and deliberately so.
+      # OpenAI-compatible upstreams (qwen/DashScope, DeepSeek, OpenAI) all cache
+      # AUTOMATICALLY: any byte-identical prefix ≥1024 tokens is reused, reported
+      # in usage.prompt_tokens_details.cached_tokens. The platform's large stable
+      # system-prompt anchor is exactly such a prefix → it caches for free. The
+      # only lever is keeping that prefix stable (marker reanchor appends to the
+      # suffix, so it doesn't break it). See docs/DEPLOY.md §6.7.
+      #
+      # Do NOT add cache_control_injection_points here: VERIFIED 2026-05-28 that
+      # litellm v1.86.1 STRIPS cache_control from the outbound request to a
+      # DashScope openai-compatible upstream (tested with openai/ + dashscope/
+      # prefixes and supports_prompt_caching:true — the wire body never carries
+      # it). It's an Anthropic-protocol field; for OpenAI-protocol upstreams it's
+      # a no-op at best (silently dropped) and a 400 at worst (e.g. OpenRouter).
+      # Confirm cache hits via the [cache-audit] log line (callbacks below).
+  - model_name: gpt-5
+    litellm_params:
+      model: azure/gpt-5
+      api_base: https://liric-me25b1ap-eastus2.cognitiveservices.azure.com/
+      api_key: os.environ/AZURE_API_KEY
+      api_version: "2025-04-01-preview"
+  # Add more upstreams as projects need them (each needs its host in
+  # deploy/squid.conf public_whitelist + its key in deploy/litellm.env). Caching
+  # is automatic for all OpenAI-protocol upstreams — no per-upstream cache config:
+  # - model_name: deepseek
+  #   litellm_params:
+  #     model: openai/deepseek-chat
+  #     api_base: https://api.deepseek.com
+  #     api_key: os.environ/DEEPSEEK_API_KEY
+
+litellm_settings:
+  drop_params: true
+  # Content-policy fallback: when an upstream hard-rejects a request with a
+  # content-policy / moderation 400 (e.g. Azure OpenAI's Prompt Shield flags the
+  # platform's injection-defense scaffolding or web-search content as "jailbreak"
+  # — content_filter_result shows jailbreak.filtered=True while hate/violence/
+  # sexual/self_harm are all 'safe'), retry the SAME request on the listed
+  # fallback model group instead of surfacing a 400 to the SDK mid-turn. Only
+  # triggers on content-policy errors, not on other 4xx/5xx. qwen (DashScope) has
+  # no equivalent jailbreak shield, so it absorbs these false positives. This is
+  # belt-and-suspenders: the real fix is relaxing the Azure deployment's Prompt
+  # Shield (jailbreak → annotate-only) on the Azure side.
+  content_policy_fallbacks: [{"gpt-5": ["qwen"]}]
+  # Cache audit: emit one [cache-audit] line per completion (model, prompt /
+  # cached / completion tokens, plus cc_blocks = cache_control blocks seen on the
+  # INBOUND request — informational; litellm strips them before the wire for
+  # openai-compatible upstreams) plus a [cache-audit-usage] line with the full
+  # usage object. This is the ONLY place cache hits are visible: the Anthropic
+  # /v1/messages response litellm returns does NOT carry cached_tokens, so the
+  # app's own [request-usage] can't see them. Grep: `podman logs skill-litellm |
+  # grep cache-audit`. Loads deploy/cache_logger.py (mounted /app/cache_logger.py).
+  callbacks: cache_logger.handler

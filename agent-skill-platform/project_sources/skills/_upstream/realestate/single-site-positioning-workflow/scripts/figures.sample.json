@@ -1,0 +1,56 @@
+[
+  {
+    "id": "fig-4-1",
+    "title": "核心客群容量占比",
+    "type": "pie",
+    "data_layer": "inference",
+    "source": "Step 3 分板块有效容量表",
+    "unit": "套 / %",
+    "data": [
+      {"name": "地缘改善置换", "value": 4200},
+      {"name": "业缘通勤导入", "value": 3100},
+      {"name": "学缘教育驱动", "value": 2300},
+      {"name": "跨区价格外溢", "value": 1400}
+    ]
+  },
+  {
+    "id": "fig-6-1",
+    "title": "地客适配四维评分",
+    "type": "radar",
+    "data_layer": "inference",
+    "source": "Step 6 适配评分表",
+    "indicators": [
+      {"name": "板块匹配", "max": 5},
+      {"name": "配套匹配", "max": 5},
+      {"name": "地块匹配", "max": 5},
+      {"name": "价格约束匹配", "max": 5}
+    ],
+    "series": [{"name": "本案", "data": [4, 3, 4, 2]}]
+  },
+  {
+    "id": "fig-3-1",
+    "title": "业缘客群容量漏斗",
+    "type": "funnel",
+    "data_layer": "inference",
+    "source": "Step 3 业缘漏斗引擎",
+    "data": [
+      {"name": "就业基数", "value": 100000},
+      {"name": "目标职级", "value": 38000},
+      {"name": "购房意向窗口", "value": 12000},
+      {"name": "本案总价可承接", "value": 4200}
+    ]
+  },
+  {
+    "id": "fig-5-2",
+    "title": "竞品定位（价格×产品档次）",
+    "type": "scatter",
+    "data_layer": "fact",
+    "source": "Step 5 竞品验证清单",
+    "xName": "成交单价(万/㎡)",
+    "yName": "产品档次(1-5)",
+    "series": [
+      {"name": "一手近身", "data": [[6.8, 4, 900, "竞品A"], [7.2, 5, 600, "竞品B"]]},
+      {"name": "跨区平替", "data": [[5.9, 3, 1200, "竞品C"]]}
+    ]
+  }
+]

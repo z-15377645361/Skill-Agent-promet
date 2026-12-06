@@ -1,0 +1,7 @@
+# Local dev launcher — secrets / runtime artifacts only. The rest of this dir
+# (config.yaml, run.sh, *.sh, README.md, cache_logger.py symlink, .env.example,
+# this file) IS committed for shared use.
+.venv/
+.env
+*.log
+__pycache__/

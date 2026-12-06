@@ -1,0 +1,114 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  code-quality: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          # Pinned in package.json `engines.node`. Keep them aligned —
+          # `--experimental-strip-types` (used by `npm test`) is only
+          # stable on 22.6+.
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check (tsc)
+        run: npm run typecheck
+
+      - name: Lint (eslint)
+        run: npm run lint
+
+      - name: Format check (prettier)
+        run: npm run format
+
+      - name: Dependency vulnerability scan (npm audit)
+        run: npm run security:audit
+
+      - name: Unit tests (services)
+        run: npm test
+
+      - name: Component tests + coverage (vitest+jsdom)
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-code-coverage@v1
+        with:
+          file: coverage/cobertura-coverage.xml
+          language: TypeScript
+          label: code-coverage/vitest
+
+      - name: Upload coverage XML artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/cobertura-coverage.xml
+          if-no-files-found: error
+
+      - name: Production build
+        run: npm run build
+
+      # Deterministic critical-flow E2E (login redirect, unreachable backend,
+      # authed boot, transcript render). Fully mocked via page.route — no live
+      # backend / SSO / LLM. The vite dev server is auto-started by
+      # playwright.config.ts (reuseExistingServer is off under CI). Live SSE
+      # streaming stays in smoke.spec.ts, which needs the real stack and is
+      # run manually before release — not in CI.
+      - name: Install Playwright browser (chromium)
+        run: npx playwright install --with-deps chromium
+
+      - name: Critical-flow E2E (mocked backend)
+        run: npm run test:e2e:mocked
+
+  coverage-badge:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Download coverage XML artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-report
+
+      - name: Generate coverage badge
+        uses: YS-Insight/github-actions/coverage-badge@v1
+        with:
+          coverage-file: cobertura-coverage.xml
+          badge-file: badges/coverage.svg
+
+      - name: Commit coverage badge
+        shell: bash
+        run: |
+          if git diff --quiet -- badges/coverage.svg; then
+            echo "coverage badge unchanged"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add badges/coverage.svg
+          git commit -m "chore: update coverage badge [skip ci]"
+          git push

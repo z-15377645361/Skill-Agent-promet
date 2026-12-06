@@ -1,0 +1,129 @@
+# Per-project LLM upstream (optional): set ``upstream = "<profile-label>"`` to
+# route a project to a non-default upstream. The label resolves from .env
+# (UPSTREAM_<LABEL>_BASE_URL/_AUTH/_MODEL; dots→underscores, uppercased). Omit
+# to use the global ANTHROPIC_BASE_URL + the ``model`` field. See docs/DEPLOY.md §6.6.
+#   [project.example]
+#   upstream = "qwen"
+#   upstream_options = ["qwen", "claude-sonnet"]   # 可选:caller 可按 label 请求的白名单(见 docs/DEPLOY.md §6.6)
+
+[project.agent-skill-demo]
+name = "Agent Skill 演示项目"
+claude = "claude/conversation.md"
+skills = [
+    "skills/workflow/conversation-style",
+]
+# Platform-provided MCP servers this project opts in to. Available names:
+#   - "online"        → mcp__online__search (DashScope qwen3.6-plus web search)
+#   - "knowledge_qa"  → mcp__knowledge_qa__ask + mcp__knowledge_qa__list_databases
+# Server availability still requires the deployment-level env vars (DASHSCOPE_API_KEY,
+# YSINSIGHT_KNOWLEDGE_QA_URL/TOKEN). An opt-in to an undeployed server is a no-op.
+mcp_servers = ["online"]
+
+[project.smart-voyage]
+name = "SmartVoyage 旅行规划"
+claude = "claude/conversation.md"
+skills = [
+    "skills/workflow/travel-planner",
+]
+# 天气和景点由 SmartVoyage 业务系统查询后作为附件传入，平台不重复调用外部工具。
+mcp_servers = []
+
+[project.datavibe]
+name = "datavibe"
+claude = "claude/conversation.md"
+skills = [
+    "skills/workflow/datavibe",
+]
+mcp_servers = ["online", "knowledge_qa"]
+# datavibe Stage 3.5 / 4 / 5 occasionally collapse into one ~19-min SDK turn;
+# declare the long timeout explicitly here instead of relying on a hardcoded
+# platform-side allow-set, so adding/renaming projects doesn't require a code
+# change.
+request_timeout_seconds = 1800
+
+[project.datavibe_v2]
+name = "datavibe_v2"
+claude = "claude/conversation.md"
+# Datavibe 套件（产品周期性重新交付，原始快照见 skills/_upstream/datavibe/）：
+#   入口 CSIP 工作流 = datavibe-research-orchestrator（带 csip 块）
+#   子流程（csip-less，由 orchestrator 会话内调用，不单独跑）=
+#     5 × datavibe-workshop-*（Stage 7 赋能）+ datavibe-opportunity-monitor（系统触发监测）
+# 按套件聚在 workflow/，不按 csip 与否拆目录（见 _upstream/datavibe/CHANGELOG.md 2026-05-25）。
+skills = [
+    "skills/workflow/datavibe-research-orchestrator",
+    "skills/workflow/datavibe-opportunity-monitor",
+    "skills/workflow/datavibe-workshop-brand",
+    "skills/workflow/datavibe-workshop-channel",
+    "skills/workflow/datavibe-workshop-marketing",
+    "skills/workflow/datavibe-workshop-pricing",
+    "skills/workflow/datavibe-workshop-product",
+]
+mcp_servers = ["online", "knowledge_qa"]
+# Same long-turn rationale as [project.datavibe] above.
+request_timeout_seconds = 1800
+
+[project.realestate]
+name = "realestate"
+claude = "claude/conversation.md"
+# 走 litellm 网关的 Azure OpenAI 上游(profile 在 .env: UPSTREAM_AZURE_*);其它项目不配=默认 Anthropic。见 docs/DEPLOY.md §6.6。
+#upstream = "azure"
+#upstream_options = ["azure", "qwen", "claude-sonnet"]
+# 房地产单地块定位套件（产品交付原始快照见 skills/_upstream/realestate/）：
+#   入口 CSIP 工作流 = single-site-positioning-workflow（手动逐 Step 工作流，8 个 provide_info 门）
+# 强制现场核验类事实走 online 搜索；Step 1 通勤圈走 amap（高德路径规划）；不依赖 knowledge_qa 知识库。
+# figures = 报告图表 SSR 校验（Step 7 写 figures.json 后、出 HTML 前自检，防图表崩）。
+skills = [
+    "skills/workflow/single-site-positioning-workflow",
+]
+# html = 报告 HTML 静态自检（写完报告 HTML 后、收尾前,抓装配错导致的"报告空白"；纯静态,无浏览器/网络,补在 figures SSR 之后）。
+mcp_servers = ["online", "amap", "figures", "html"]
+extra_prompt = """
+本项目固定研究单一地块：其经纬度和地址在 Step 0 作为研究输入确定后即锁定，整个会话内不更换为其他地块；需要研究新地块时另开会话。
+
+## 报告 HTML 写完后静态自检（必做）
+
+写出报告 `.html` 后、收尾前,**必须**调 `mcp__html__check`（参数 `path` = 该 HTML 文件相对 workspace 的路径）。它纯静态(无浏览器/网络)抓"装配错导致报告空白"这一类——和 `mcp__figures__validate_figures`(校图表 spec)互补,这一步校"整页装配对不对"。
+
+- `failures` 非空就必须修,改好重新自检,**直到 `ok=true`**:`script_syntax_error`(内嵌 JS 语法错,如 figure-render.js 被改坏或 `window.__FIGURES__` 注入坏)、`figure_no_container`(某图无对应 `data-fig-id` 容器→空白)、`missing_render_call`/`renderer_not_embedded`(图根本不画)、`iframe_src_path`(external_html 用了 `src=本地路径` 而非 `srcdoc`→空白)。
+- `warnings` 为提示不阻断。
+"""
+
+[project.pptx]
+name = "pptx"
+claude = "claude/conversation.md"
+# 单次式 PPT 生成（第三方 OSS vendored，原始快照见 skills/_upstream/pptx/）：
+#   入口 = pptx-generator（CSIP 单 stage 无 gate，一个 turn 跑到 completed）
+#   不需要 online / knowledge_qa —— 输入文字即全部素材，无外部检索。
+skills = [
+    "skills/workflow/pptx-generator",
+]
+# pptx = 编译后的 .pptx 版式静态校验（compile 出 deck 后、收尾前自检，抓越界/文字重叠/占位符）。
+mcp_servers = ["pptx"]
+# 单次式 PPT 生成是高工具量串行工作流（逐页 Write + node compile），耗时可达
+# ~20 min。给它独立放宽两条默认上限，避免长任务被砍/截断（见 docs/06 §1.1 异步接入）：
+#   request_timeout_seconds：单 turn 墙钟超时（默认 1800s）→ 3600s
+#   max_turns：SDK 内部 agentic 迭代上限（默认 150）→ 300（pptx 工具面最小、workspace 封闭，放宽安全）
+request_timeout_seconds = 3600
+max_turns = 300
+# 放开输入上限（默认 4000 字符）→ 50000，让业务能传完整 markdown 大纲/要点；
+# 其它项目保持 4000（仅本项目放开）。绝对上限仍受模型层 50000 + body 1 MiB 兜底。
+topic_max_chars = 50000
+# 版式校验闭环：通过 extra_prompt 注入到运行环境（合并进项目 CLAUDE.md），
+# 不改 vendored 的 pptx-generator/SKILL.md。校验只标记观众看不见/读不了的硬伤
+# （元素大幅移出画布 / 文字框互相重叠 / 残留占位符），都能靠调坐标·尺寸·拆页·精简
+# 内容消除，因此 must-pass 循环可收敛；max_turns=300 兜底。
+extra_prompt = """
+## 出片前版式校验（必做）
+
+`node compile.js` 编译出 `output/presentation.pptx` 后、本轮收尾前，**必须**调用
+`mcp__pptx__validate_deck`（参数 `path` 缺省即该文件）做版式自检——这一步抓的是
+"打开才发现、生成时无人反馈"的版式硬伤。
+
+- 返回 `{ok, failures:[...], warnings:[...]}`。
+- **`failures` 非空就必须修**：定位对应 `slide-NN.js`、改好、重新 `node compile.js`、
+  再次校验，**直到 `ok=true` 才算完成本轮**。failures 都是观众看不见/读不了的内容：
+  `off_slide`（元素大幅移出画布）、`overlap_text`（两个文字框叠在一起）、
+  `placeholder`（残留 lorem/TODO/xxxx）。均可通过调整坐标/尺寸、拆页、精简内容消除。
+- **`warnings` 是提示、不阻断**（`overflow`：文字可能撑出文本框）——扫一眼按需处理即可，
+  不必为消除 warning 反复返工。
+"""

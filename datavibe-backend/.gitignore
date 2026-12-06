@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.coverage
+coverage.xml
+htmlcov/
+
+# Environment
+.env
+
+# Claude Code
+.claude/settings.local.json
+
+# macOS
+.DS_Store
+.idea
+
+# Auto-generated project directories
+projects/
+agent_audit.log
+.claude-merged.md
+results
+*.log
+*.log.*
+docs/superpowers/*
+.playwright-cli/
+datavibe.db
+*.tar.gz
+post-log.json
+dist/

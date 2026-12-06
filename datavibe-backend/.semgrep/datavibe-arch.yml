@@ -1,0 +1,53 @@
+# Datavibe 架构约束规则（semgrep）。
+#
+# 这里只放 ruff / pyright 表达不了的"团队/架构约定"，且刻意只收**零误报**的规则——
+# 噪声规则会训练人忽略告警，比没有规则更糟。每条都对应 CLAUDE.md 里写死的铁律。
+#
+# 本地跑：  .venv/bin/semgrep --config .semgrep --error
+# CI 见：   .github/workflows/project-health.yml
+rules:
+  # --- CLAUDE.md §5：Logger 命名 ----------------------------------------
+  # 必须 logging.getLogger("datavibe.<subsystem>")，绝不能用 __name__。
+  # __name__ 会解析成 "src.X.Y"，逃出按 "datavibe.*" 锁定的日志 level，
+  # 高频内部事件会污染 INFO。这是反复踩过的坑，故设 ERROR 卡死。
+  - id: datavibe-logger-must-be-namespaced
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Logger 必须用 logging.getLogger("datavibe.<subsystem>") 显式命名，不能用
+      __name__（会解析成 src.X.Y，逃出 level 锁定）。见 CLAUDE.md §5。
+    patterns:
+      - pattern-either:
+          - pattern: logging.getLogger(__name__)
+          - pattern: getLogger(__name__)
+
+  # --- 配置统一走 Settings ---------------------------------------------
+  # 新增环境变量读取应加到 src/config.py 的 Settings（强类型 + 启动校验），
+  # 不要再散落 os.getenv。下面 4 个文件是有意的"延迟读取"豁免：
+  #   - config.py     Settings 自身的宿主
+  #   - results.py    每次调用重读，让测试可 monkeypatch.setenv 覆盖（CLAUDE.md §2）
+  #   - observability 日志格式/级别/目录在 setup_logging 调用时读
+  #   - ratelimit     模块级单值
+  #   - main.py       ROOT_PATH
+  # WARNING 而非 ERROR：存量豁免已排除，命中的只会是**新写**的散落读取，提醒收口即可。
+  - id: datavibe-config-should-go-through-settings
+    languages: [python]
+    severity: WARNING
+    message: >-
+      新增配置读取建议加到 src/config.py 的 Settings（pydantic-settings：强类型 +
+      启动 fail-fast 校验），而不是散落 os.getenv / os.environ。确属"按调用延迟重读"
+      的特例再忽略本条。
+    paths:
+      include:
+        - src
+      exclude:
+        - /src/config.py
+        - /src/results.py
+        - /src/observability.py
+        - /src/ratelimit.py
+        - /src/main.py
+    patterns:
+      - pattern-either:
+          - pattern: os.getenv(...)
+          - pattern: os.environ.get(...)
+          - pattern: os.environ[$K]

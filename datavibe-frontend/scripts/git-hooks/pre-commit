@@ -1,0 +1,33 @@
+#!/bin/bash
+# Run type check + unit tests before commit.
+# Source-tracked hook: install via scripts/install-git-hooks.sh.
+#
+# Two test runners cover disjoint slices of ``src/``:
+#   - vitest        — React component tests (``*.test.tsx``)
+#   - node:test     — service-layer / pure-TS tests (``*.test.ts``)
+# Both must pass before a commit lands.
+#
+# Skip ``test:e2e`` (Playwright) — those tests need the dev server running
+# and take minutes; not suitable for pre-commit. Run them in CI.
+
+set -e
+
+echo "[pre-commit] type check..."
+npm run typecheck
+
+echo "[pre-commit] lint..."
+npm run lint
+
+echo "[pre-commit] format check..."
+npm run format
+
+echo "[pre-commit] npm audit..."
+npm run security:audit
+
+echo "[pre-commit] vitest unit tests..."
+npm run test:components
+
+echo "[pre-commit] node:test unit tests..."
+npm test
+
+echo "[pre-commit] OK"

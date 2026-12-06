@@ -1,0 +1,27 @@
+#!/bin/bash
+# 提交前跑质量门禁。Source-tracked：用 scripts/install-git-hooks.sh 安装。
+# 用 .venv/bin/ 直跑，避免 `uv run` 把私有 SDK 当 extra 清掉。
+set -e
+
+echo "[pre-commit] Lint (ruff)..."
+.venv/bin/ruff check src tests
+
+echo "[pre-commit] Format check (ruff)..."
+.venv/bin/ruff format --check src tests
+
+echo "[pre-commit] Architecture rules (semgrep)..."
+# uvx 临时隔离跑，不进 .venv（避免 semgrep 传递依赖 pyjwt 触发 pip-audit）。需本地有 uv。
+uvx semgrep@1.165.0 --config .semgrep --error src
+
+echo "[pre-commit] Static quality parity..."
+.venv/bin/python scripts/check_static_quality.py src tests
+bash -n scripts/install_private.sh
+uvx --from shellcheck-py shellcheck --severity=warning scripts/install_private.sh scripts/git-hooks/pre-commit scripts/install-git-hooks.sh
+
+echo "[pre-commit] Type-check (pyright)..."
+.venv/bin/pyright
+
+echo "[pre-commit] Tests (with coverage)..."
+.venv/bin/pytest tests/ -q --tb=short -m "not integration" --cov=src --cov-report=term-missing
+
+echo "[pre-commit] OK"

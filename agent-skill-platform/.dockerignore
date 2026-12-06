@@ -1,0 +1,42 @@
+# Docker build-context excludes. The Dockerfile COPYs only src/, project_sources/,
+# skills/, pyproject.toml, uv.lock — but with no .dockerignore the ENTIRE tree
+# (incl. local venvs, the worktree scaffolding, and secret .env files) is shipped
+# to the daemon as context: bloat + secrets-in-context. Keep this list in sync if
+# new local-only dirs appear. NOTE: never list a path the Dockerfile COPYs.
+
+# Local dev scaffolding — LiteLLM POC launcher (its own .venv + secret .env).
+# Lives under .claude/worktrees/<name>/litellm-poc/ when building from a worktree,
+# or at repo root if copied out. Never belongs in the image.
+litellm-poc/
+
+# Git worktrees live here (each can carry its own scaffolding + secrets).
+.claude/
+
+# Virtualenvs — the image builds its own .venv in the builder stage.
+.venv/
+venv/
+
+# Local runtime / state (mounted at runtime, never baked in).
+results/
+logs/
+claude-projects/
+
+# Secrets — defense in depth (also covered by dirs above).
+.env
+.env.*
+deploy/litellm.env
+
+# VCS + Python / OS caches.
+.git/
+.gitignore
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+
+# Things the image doesn't need (not COPY'd by the Dockerfile).
+# NOTE: do NOT add `*.md` — skills/ and project_sources/ ship load-bearing
+# SKILL.md files; only list root-level dirs the Dockerfile never COPYs.
+tests/
+docs/
+.github/

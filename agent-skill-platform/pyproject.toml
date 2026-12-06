@@ -1,0 +1,161 @@
+[project]
+name = "agent-skill-platform"
+version = "0.1.0"
+description = "AI Agent Skill 服务端运行时平台，支持 Skill 的执行、管理与规范验证"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=0.88.0",
+    "claude-agent-sdk>=0.1.80",
+    "python-dotenv>=1.2.2",
+    "prompt-toolkit>=3.0.43",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.34.0",
+    "httpx>=0.27.0",
+    "slowapi>=0.1.9",
+    "pyyaml>=6.0",
+    "bashlex>=0.18",
+    "prometheus-client>=0.20.0",
+    # Hardened XML parser for untrusted external responses (Bing RSS). Disables
+    # DTD / entity expansion → closes the billion-laughs / quadratic-blowup DoS
+    # vector that stdlib xml.etree leaves open. (Classic XXE file-read/SSRF is
+    # already impossible on stdlib etree — expat doesn't resolve external
+    # entities — so this is defense-in-depth against the DoS class only.)
+    "defusedxml>=0.7.1",
+    # 安全下限：以下为传递依赖，pip-audit 报出漏洞后钉到修复版本。
+    "pyjwt>=2.13.0",            # 修 PYSEC-2026-175/177/178/179（2.12.1 有漏洞）
+    "starlette>=1.3.1",         # 修 CVE-2026-54282/54283（1.2.1 有漏洞）；原修 PYSEC-2026-161
+    "python-multipart>=0.0.31", # 修 CVE-2026-53538/53539/53540（0.0.27 有漏洞）
+    "cryptography>=48.0.1",     # 修 GHSA-537c-gmf6-5ccf（46.0.7 有漏洞）
+    "msgpack>=1.2.1",           # 修 GHSA-6v7p-g79w-8964（1.1.2 有漏洞）
+    "pydantic-settings>=2.14.2", # 修 GHSA-4xgf-cpjx-pc3j（2.13.1 有漏洞）
+    "skill-report-validators",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "pytest-cov>=5.0",
+    "pip-audit>=2.7",
+    "pip>=26.1.2",   # 钉安全版 pip：让 pip-audit 审 venv 时环境自带的 pip 也无漏洞（PYSEC-2026-196）
+    "ruff>=0.9",
+    # Hermetic type-checker for CI (`uv run pyright`). The PyPI package
+    # bundles its own node runtime, so CI doesn't need a separate npm install.
+    "pyright>=1.1.400",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = [
+    "integration: hits real external services (network / credentials required)",
+    "eval: end-to-end evaluation task (see docs/98.eval-plan.md); skipped by default",
+    "smoke: post-deploy main-path liveness check; skipped by default",
+]
+
+[tool.pyright]
+# Gate source strictly (CI runs `uv run pyright`); tests are intentionally
+# out of scope — they use mocks / stubs / duck-typed doubles that pyright
+# flags as mismatches against production signatures (high-noise, low-signal,
+# inherent to mocking). The PostToolUse type-check hook mirrors this src-only
+# scope. Explicit-path runs (`pyright src/foo.py`) still work for the hook.
+include = ["src"]
+extraPaths = ["src", "."]
+# Pin pyright to the project venv interpreter so it resolves against the
+# pinned claude-agent-sdk (>=0.1.80, see [project].dependencies), not whatever
+# ``python3`` happens to be first on $PATH. Without this, the type-check hook
+# silently fell back to anaconda's Python 3.11 which had SDK 0.1.73, producing
+# false "No parameter named strict_mcp_config" errors that broke every edit
+# to src/config.py.
+venvPath = "."
+venv = ".venv"
+# 全库基线为 standard（CI 当前 0 错）。strict 棘轮：下列模块已能干净通过
+# typeCheckingMode=strict，单独列入 strict 受 CI 强制——对这些文件的任何改动
+# （及理想情况下新模块）必须保持 strict-clean。全量 strict 实测 1598 错，大头
+# 是无类型标注的 claude-agent-sdk 边界 + 合法处理 untrusted JSON 的 Any，不做
+# 一次性切换（溯源见 docs/91 §16.6）；棘轮只前进：清干净一个模块就加进下表。
+typeCheckingMode = "standard"
+strict = [
+    "src/api/__init__.py",
+    "src/api/_db.py",
+    "src/api/chat/channel.py",
+    "src/api/chat/heartbeat_labels.py",
+    "src/api/chat/sse.py",
+    "src/api/main.py",
+    "src/api/routes/__init__.py",
+    "src/api/sdk_options.py",
+    "src/api/storage/cleanup.py",
+    "src/api/storage/media.py",
+    "src/api/storage/scanner.py",
+    "src/mcp_servers/__init__.py",
+    "src/mcp_servers/csip_state.py",
+    "src/paths.py",
+    "src/security/canary.py",
+    "src/security/constants.py",
+    "src/security/grounding.py",
+    "src/security/streaming_sanitizer.py",
+    "src/security/upstream_errors.py",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+# 高价值低噪声规则集 + 安全(S，bandit)。S 的 24 条已逐条核查，误报/有意者以
+# 下方 per-file-ignores 或行内 noqa 标注，真问题(sha1 指纹)已就地修复。
+# N(pep8-naming) / SIM(simplify) / RUF(ruff 专属) 是强类型工程化收紧的一部分。
+select = ["E", "F", "I", "B", "UP", "C4", "S", "N", "SIM", "RUF"]
+ignore = [
+    "E501",    # 行长交给 formatter
+    "S110",    # try-except-pass：均在 async 清理/取消路径，吞异常为有意
+    "SIM105",  # 与 S110 同源：try-except-pass 是有意的 fail-soft 清理写法；且
+               # contextlib.suppress(asyncio.CancelledError, ...) 会吞掉取消信号
+               # （应 re-raise），SIM105 的建议在本项目 async 清理路径上不安全
+    # RUF001/002/003 全角字符歧义：本项目是中文重度代码库，注释/文档串里的全角
+    # 标点（：。，）合法，这三条对中文项目纯噪声。
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试树豁免一组「生产代码规则,在测试里是噪音」的项(2026-06-21 把 ruff 门禁从
+# 仅 src 扩到 tests/packages 时确立):S=bandit 安全(假 token / /tmp / 按名调
+# git·node,非攻击面),E402=monkeypatch/sys.path 后再 import 的有意顺序,
+# E702=测试里紧凑多语句,N801/N802=测试类/桩命名,RUF006=fire-and-forget task,
+# SIM117=测试里嵌套 with(patch)惯例可读,RUF012=测试桩的可变类默认(每例新建,benign)。
+# 真 correctness(RUF043 正则未转义)已实修、不豁免。门禁对测试仍强制 F401/I001/UP*/
+# B/C4/RUF015 等高价值项,防债再攒。
+"tests/**/*" = ["S101", "S105", "S106", "S108", "S607", "E402", "E702", "N801", "N802", "RUF006", "SIM117", "RUF012"]
+"packages/**/tests/**/*" = ["S101", "S105", "S106", "S108", "S607", "E402", "E702", "N801", "N802", "RUF006", "SIM117", "RUF012"]
+"src/config.py" = ["E402"]        # load_dotenv 后再 import 的有意加载顺序
+"src/api/app.py" = ["E402"]       # 同上：sys.path 注入 + load_dotenv 后再 import
+"src/api/main.py" = ["S104"]      # 服务有意绑 0.0.0.0（容器部署）
+"src/api/routes/**/*" = ["S101"]  # 路由内部不变量断言（前置检查已保证）
+"src/gateway/app.py" = ["S101"]   # 模块加载期不变量断言（catalog/registry 零漂移守卫）
+"src/_logging.py" = ["N802"]      # shouldRollover/doRollover 是 stdlib 日志
+                                  # handler 的 override 方法名，必须保持驼峰
+# Skill Hub 验收脚本：assert 就是检查项的表达方式（失败即非零退出），
+# 固定的假 token 只用于本地临时实例。
+"scripts/hub_acceptance.py" = ["S101", "S105", "S106", "S603", "BLE001"]
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+# 记录仓库相对路径，CI 上覆盖率行号才能正确映射
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
+# 覆盖率门槛：低于此值 pre-commit/CI 失败，防止覆盖率回退。实测 ~84%，锁 80 留余量。
+fail_under = 80
+
+[tool.uv.sources]
+skill-report-validators = { workspace = true }
+
+[tool.uv.workspace]
+members = ["packages/*"]
+

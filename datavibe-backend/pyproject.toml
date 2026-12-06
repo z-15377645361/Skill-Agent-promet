@@ -1,0 +1,99 @@
+[project]
+name = "datavibe-backend"
+version = "0.1.0"
+description = "Datavibe workflow backend — SSE frontend, async agent-skill-platform"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.0.0",
+    "httpx>=0.27.0",
+    "python-dotenv>=1.0.0",
+    "aiosqlite>=0.20.0",
+    "sse-starlette>=2.0.0",
+    "prometheus-client>=0.20.0",
+    "starlette>=1.0.1",  # 修 PYSEC-2026-161（pip-audit 发现，1.0.0 有漏洞）
+]
+
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-cov>=5.0.0",
+    "ruff>=0.9",
+    "pip-audit>=2.7",
+    "pyright>=1.1.400",
+]
+# 注意：semgrep 故意不放依赖树——它会拖进 pyjwt 等传递依赖触发 pip-audit（dev 工具、
+# 不上线，且 semgrep 上游钉死 pyjwt~=2.12.0 升不动）。改用 `uvx semgrep@<pin>` 临时
+# 隔离环境跑（见 CI / scripts/git-hooks/pre-commit / CLAUDE.md §8）。
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# 安全(S/bandit) + bugbear(B) + pyflakes/常规 + 命名(N) + 简化(SIM) + Ruff 专属(RUF)。
+select = ["E", "F", "I", "B", "UP", "C4", "S", "N", "SIM", "RUF"]
+ignore = [
+    "E501",   # 行宽
+    "S110",   # try-except-pass：SSE/async 清理路径有意吞异常
+    "S104",   # 绑 0.0.0.0：容器部署有意
+    "S113",   # httpx timeout=None：SSE 长流有意（不设读超时）
+    "S112",   # try-except-continue：扫描分享项时单条失败跳过，有意
+    # 本仓库注释/文档串大量中文，RUF001-003 把全角标点/汉字判成"易混淆 unicode"，
+    # 对双语代码库是纯噪声、非 bug——按项目实际关掉（与 S110 等同类有意豁免）。
+    "RUF001", # ambiguous-unicode-character-string
+    "RUF002", # ambiguous-unicode-character-docstring
+    "RUF003", # ambiguous-unicode-character-comment
+    # 嵌套 async-with（`_connect() as db` → `db.execute(...) as cur`）是本仓库贯穿
+    # 全代码的 aiosqlite 访问惯例；合并成单行会逼出 >100 字符行或别扭的括号续行，
+    # 是纯风格、非 bug。只豁免这一条，SIM 其余规则（105/103/115…）仍生效。
+    "SIM117", # multiple-with-statements
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI 依赖注入：Depends()/Body()/Query() 等放参数默认值是标准写法，非 B008 缺陷
+extend-immutable-calls = [
+    "fastapi.Depends", "fastapi.Body", "fastapi.Query", "fastapi.Security",
+    "fastapi.Header", "fastapi.Path", "fastapi.Form", "fastapi.File", "fastapi.Cookie",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试代码：允许 assert、测试用的假密钥/临时文件、单字母变量
+"tests/**/*" = ["S101", "S105", "S106", "S107", "S108", "E741"]
+"src/main.py" = ["E402"]  # load_dotenv 后再 import 的有意加载顺序
+
+[tool.pyright]
+include = ["src"]
+# standard（比 basic 严）+ 定点开启几条高价值检查。不上 strict：strict 实测会从
+# 私有 SDK(colab_sso) / 第三方未标注返回值渗出 ~688 条 reportUnknown*（非真 bug、
+# 信噪比差）。standard+定点在"抓真类型缺陷"和"不被私有依赖淹没"之间取平衡。
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+# colab_sso 是 install_private.sh 装入的私有 SDK，无类型存根、分析期不可解析。
+# 降为 warning：不因私有依赖失败门禁，但保留真类型 bug（参数/返回/None 等）为 error。
+reportMissingImports = "warning"
+# 私有 SDK 无 .dist-info，pyright 会报 source 缺失——与 reportMissingImports 同因，静默。
+reportMissingModuleSource = "none"
+# 定点强约束：函数签名必须标参数类型（强类型工程的核心）、删死 import、弃用 API 告警。
+reportMissingParameterType = "error"
+reportUnusedImport = "error"
+reportDeprecated = "warning"
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
+# 覆盖率门槛：实测 86%，锁 80 留余量、防回退。
+fail_under = 80
